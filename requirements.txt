@@ -15,3 +15,7 @@ pandas
 jiwer
 
 pyannote.metrics
+
+ipython
+editdistance
+datasets
