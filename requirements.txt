@@ -1,0 +1,9 @@
+openai-whisper
+faster-whisper
+nemo-toolkit
+librosa
+soundfile
+webrtcvad
+tqdm
+configparser
+torch
