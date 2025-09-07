@@ -7,3 +7,9 @@ webrtcvad
 tqdm
 configparser
 torch
+lhotse
+einops
+transformers
+sentencepiece
+pandas
+jiwer
