@@ -1,0 +1,8 @@
+C:/Users/RuslanTargonski/source/repos/Jutulint/pyannote_env/Scripts/Activate.ps1
+
+pyannote_env\Scripts\activate
+
+
+python .\transcribe_and_diarize_pyannote.py `
+>>   "C:\Users\RuslanTargonski\source\repos\Jutulint\test\RBKoosolekud\RBE-EVR-ALL töökoosolekud\20250723_Soodevahe-Muuga EVR-RBE-AllSpark koosolek 00.mp4" `
+>>   --out "C:\Users\RuslanTargonski\source\repos\Jutulint\test\rb_meetings\rbeevrall20250723"

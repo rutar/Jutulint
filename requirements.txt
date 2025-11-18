@@ -1,9 +1,42 @@
-openai-whisper
-faster-whisper
-nemo-toolkit
-librosa
-soundfile
-webrtcvad
-tqdm
-configparser
-torch
+# Requirements for transcribe_and_diarize_pyannote.py
+# Tested on Python 3.8-3.11
+
+# Core ML frameworks (compatible versions)
+torch==2.1.0
+torchaudio==2.1.0
+torchvision==0.16.0
+
+# OpenAI Whisper for transcription
+openai-whisper==20231117
+
+# Pyannote.audio for speaker diarization
+pyannote.audio==3.1.1
+
+# Audio processing
+librosa==0.10.1
+soundfile==0.12.1
+
+# Additional pyannote dependencies (usually auto-installed but listing for clarity)
+pyannote.core==5.0.0
+pyannote.database==5.0.1
+pyannote.metrics==3.2.1
+
+# Hugging Face transformers and related
+transformers==4.35.2
+huggingface-hub==0.17.3
+
+# Scientific computing (NumPy 1.x for compatibility)
+numpy>=1.21.0,<2.0.0
+scipy==1.11.4
+
+# Other utilities
+omegaconf==2.3.0
+matplotlib==3.7.2
+tensorboard==2.14.1
+
+# Optional: for better audio format support
+ffmpeg-python==0.2.0
+
+# Development/debugging (optional)
+# jupyter==1.0.0
+# ipython==8.15.0

@@ -1,0 +1,17 @@
+name: diarization_config
+
+diarizer:
+  manifest_filepath: manifest.jsonl
+  out_dir: diarization_out
+
+  # Speaker embedding model (good default)
+  speaker_embeddings:
+    model_path: titanet_large
+
+  # Multi-Scale Diarization Decoder (MSDD) model
+  msdd_model:
+    model_path: diar_msdd_telephonic
+
+  # Clustering (kept simple)
+  clustering:
+    method: affinity
