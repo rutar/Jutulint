@@ -30,6 +30,8 @@ ffmpeg -version
    ```bash
    pip install -r requirements.txt
    ```
+   This installs required packages such as `ipython`, `editdistance`, and `datasets`, along with dependencies for dataset processing (`lhotse`), model architectures (`einops`, `transformers`), tokenization (`sentencepiece`), data handling (`pandas`), WER evaluation (`jiwer`), and diarization metrics (`pyannote.metrics`) used by NeMo.
+
 2. Confirm GPU access in PyTorch:
    ```bash
    python -c "import torch; print(torch.cuda.is_available())"
