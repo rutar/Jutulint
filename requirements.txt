@@ -33,6 +33,7 @@ scipy==1.11.4
 omegaconf==2.3.0
 matplotlib==3.7.2
 tensorboard==2.14.1
+openai>=1.30.0
 
 # Optional: for better audio format support
 ffmpeg-python==0.2.0

@@ -25,10 +25,21 @@ import subprocess
 import shutil
 import sys
 import re
+from datetime import datetime
 
 import torch
 import librosa
 from tqdm import tqdm
+
+try:
+    from openai import OpenAI  # modern OpenAI client (>=1.0)
+except Exception:  # pragma: no cover - optional dependency
+    OpenAI = None
+
+try:
+    import openai as openai_legacy  # legacy openai.ChatCompletion client
+except Exception:  # pragma: no cover - optional dependency
+    openai_legacy = None
 
 # -------------------------
 # Compatibility shim for pyannote + modern torchaudio
@@ -89,6 +100,11 @@ class Spinner:
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac", ".wma", ".opus", ".mp2"}
 MEDIA_EXTS = AUDIO_EXTS | VIDEO_EXTS
+
+DEFAULT_SUMMARY_PROMPT = (
+    "Palun tee kokkuvõtte sellest transcribationist koos peamiste teemade "
+    "prioriteseerimisega:\n\n{transcription}\n"
+)
 
 
 def find_ffmpeg() -> Optional[str]:
@@ -334,6 +350,114 @@ def write_rttm(diarization_segments: List[Tuple[float, float, str]], out_path: P
             f.write(f"SPEAKER {audio_filename} 1 {start:.3f} {duration:.3f} <NA> <NA> {speaker} <NA>\n")
 
 
+def _extract_text_from_openai_content(content):
+    """Best-effort extraction of text from OpenAI client responses."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    # OpenAI v1 client returns a list of content parts
+    text_parts = []
+    try:
+        iterator = list(content)
+    except TypeError:
+        iterator = [content]
+    for part in iterator:
+        if part is None:
+            continue
+        if isinstance(part, str):
+            text_parts.append(part)
+        elif isinstance(part, dict):
+            if part.get("type") == "text":
+                text_parts.append(part.get("text", ""))
+        else:
+            part_type = getattr(part, "type", None)
+            if part_type == "text":
+                text_parts.append(getattr(part, "text", ""))
+            else:
+                maybe_text = getattr(part, "content", None)
+                if isinstance(maybe_text, str):
+                    text_parts.append(maybe_text)
+    return "\n".join(t for t in text_parts if t).strip()
+
+
+def call_chatgpt_summary(prompt: str, model: str, api_key: str, temperature: float = 0.2) -> str:
+    """Call the OpenAI ChatGPT API using either the modern or legacy client."""
+    if not api_key:
+        raise RuntimeError("OpenAI API key is required for summary generation.")
+
+    if OpenAI is not None:
+        client = OpenAI(api_key=api_key)
+        response = client.chat.completions.create(
+            model=model,
+            temperature=temperature,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Sa oled abivalmis eestikeelne kokkuvõtte tegija, kes prioriseerib olulisemad teemad.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+        )
+        message = response.choices[0].message
+        return _extract_text_from_openai_content(getattr(message, "content", None))
+
+    if openai_legacy is not None:
+        openai_legacy.api_key = api_key
+        response = openai_legacy.ChatCompletion.create(
+            model=model,
+            temperature=temperature,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Sa oled abivalmis eestikeelne kokkuvõtte tegija, kes prioriseerib olulisemad teemad.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+        )
+        return _extract_text_from_openai_content(response.choices[0].message["content"])
+
+    raise RuntimeError(
+        "The 'openai' package is not installed. Install it or disable the summary step with --skip-summary."
+    )
+
+
+def maybe_create_summary_file(
+    transcription_text: str,
+    out_dir: Path,
+    prompt_template: Optional[str],
+    openai_model: str,
+    api_key: Optional[str],
+) -> Optional[Path]:
+    if not transcription_text.strip():
+        print("Transcription text is empty; skipping ChatGPT summary generation.")
+        return None
+
+    api_key = api_key or os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        print("OpenAI API key not provided; skipping summary generation.")
+        return None
+
+    prompt = (prompt_template or DEFAULT_SUMMARY_PROMPT).format(transcription=transcription_text)
+    try:
+        summary_text = call_chatgpt_summary(prompt, model=openai_model, api_key=api_key)
+    except Exception as exc:
+        print(f"Warning: Failed to generate summary via ChatGPT API: {exc}")
+        return None
+
+    summary_text = summary_text.strip()
+    if not summary_text:
+        print("ChatGPT returned an empty summary; skipping file creation.")
+        return None
+
+    filename = f"Kokkuvõte_{datetime.now().strftime('%y%m%d')}.txt"
+    out_path = out_dir / filename
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(summary_text)
+
+    return out_path
+
+
 # ---------- pyannote setup & diarization ----------
 
 def setup_pyannote_pipeline(hf_token: Optional[str], use_auth_token_flag: bool) -> Pipeline:
@@ -440,6 +564,10 @@ def run_pipeline(
     keep_raw: bool = False,
     keep_preproc: bool = False,
     do_preprocess: bool = True,
+    skip_summary: bool = False,
+    openai_api_key: Optional[str] = None,
+    openai_model: str = "gpt-4o",
+    summary_prompt: Optional[str] = None,
 ):
     assert input_media.is_file(), f"Expected a file, got directory: {input_media}"
 
@@ -553,11 +681,26 @@ def run_pipeline(
     write_speaker_txt(speaker_runs, merged_txt)
     write_speaker_vtt(speaker_runs, merged_vtt)
 
+    try:
+        speaker_transcript_text = merged_txt.read_text(encoding="utf-8").strip()
+    except Exception:
+        speaker_transcript_text = ""
+
     # Also save JSONL for easy parsing
     jsonl_path = out_dir / "speaker_segments.jsonl"
     with open(jsonl_path, "w", encoding="utf-8") as f:
         for spk, s, e, text in speaker_runs:
             f.write(json.dumps({"speaker": spk, "start": s, "end": e, "text": text}, ensure_ascii=False) + "\n")
+
+    summary_path = None
+    if not skip_summary:
+        summary_path = maybe_create_summary_file(
+            transcription_text=speaker_transcript_text or transcription_text,
+            out_dir=out_dir,
+            prompt_template=summary_prompt,
+            openai_model=openai_model,
+            api_key=openai_api_key,
+        )
 
     print("\nResults saved:")
     print(f" - Full transcript: {out_dir / 'whisper_transcript.txt'}")
@@ -565,6 +708,8 @@ def run_pipeline(
     print(f" - Speaker transcript (TXT): {merged_txt}")
     print(f" - Speaker transcript (VTT): {merged_vtt}")
     print(f" - JSONL segments: {jsonl_path}")
+    if summary_path:
+        print(f" - Kokkuvõte (ChatGPT): {summary_path}")
 
     # 4) Handle temporary WAVs based on flags
     to_keep_raw = keep_audio or keep_raw
@@ -633,6 +778,15 @@ def main():
     parser.add_argument("--no-preprocess", action="store_true",
                         help="Skip denoise/filter/normalize stage (not recommended).")
 
+    parser.add_argument("--skip-summary", action="store_true",
+                        help="Skip ChatGPT summary generation (Kokkuvõte_YYMMDD.txt).")
+    parser.add_argument("--openai-api-key", type=str, default=None,
+                        help="OpenAI API key (falls back to OPENAI_API_KEY env variable).")
+    parser.add_argument("--openai-model", type=str, default="gpt-4o",
+                        help="OpenAI ChatGPT model to use for the summary step.")
+    parser.add_argument("--summary-prompt", type=str, default=None,
+                        help="Custom summary prompt template. Use {transcription} placeholder.")
+
     args = parser.parse_args()
 
     input_path = Path(args.media).expanduser().resolve()
@@ -678,6 +832,10 @@ def main():
                     keep_raw=args.keep_raw,
                     keep_preproc=args.keep_preproc,
                     do_preprocess=do_preprocess,
+                    skip_summary=args.skip_summary,
+                    openai_api_key=args.openai_api_key,
+                    openai_model=args.openai_model,
+                    summary_prompt=args.summary_prompt,
                 )
                 print(f"✓ Successfully processed: {media.name}")
             except Exception as e:
@@ -714,6 +872,10 @@ def main():
             keep_raw=args.keep_raw,
             keep_preproc=args.keep_preproc,
             do_preprocess=do_preprocess,
+            skip_summary=args.skip_summary,
+            openai_api_key=args.openai_api_key,
+            openai_model=args.openai_model,
+            summary_prompt=args.summary_prompt,
         )
         print(f"\nProcessing complete! Results in: {out_base}")
 
