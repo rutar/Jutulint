@@ -566,7 +566,7 @@ def run_pipeline(
     do_preprocess: bool = True,
     skip_summary: bool = False,
     openai_api_key: Optional[str] = None,
-    openai_model: str = "gpt-4o-mini",
+    openai_model: str = "gpt-4o",
     summary_prompt: Optional[str] = None,
 ):
     assert input_media.is_file(), f"Expected a file, got directory: {input_media}"
@@ -782,7 +782,7 @@ def main():
                         help="Skip ChatGPT summary generation (Kokkuvõte_YYMMDD.txt).")
     parser.add_argument("--openai-api-key", type=str, default=None,
                         help="OpenAI API key (falls back to OPENAI_API_KEY env variable).")
-    parser.add_argument("--openai-model", type=str, default="gpt-4o-mini",
+    parser.add_argument("--openai-model", type=str, default="gpt-4o",
                         help="OpenAI ChatGPT model to use for the summary step.")
     parser.add_argument("--summary-prompt", type=str, default=None,
                         help="Custom summary prompt template. Use {transcription} placeholder.")
